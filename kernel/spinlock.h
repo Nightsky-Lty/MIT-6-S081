@@ -14,8 +14,7 @@ struct spinlock {
 #ifdef LAB_LOCK
 // Reader-writer lock.
 struct rwspinlock {
-  // Replace this with your implementation.
-  struct spinlock l;
+  // Access these fields atomically after initialization.
   int readers;
   int writer;
   int waiting_writers;

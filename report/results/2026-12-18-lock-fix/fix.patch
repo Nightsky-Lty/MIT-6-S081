@@ -1,0 +1,246 @@
+diff --git a/kernel/kalloc.c b/kernel/kalloc.c
+index 81e2838..13a100e 100644
+--- a/kernel/kalloc.c
++++ b/kernel/kalloc.c
+@@ -92,21 +92,36 @@ kalloc(void)
+   int id = cpuid();
+   struct run *r;
+ 
+-  for(int i = 0; i < NCPU; ++i)
+-  {
++  acquire(&kmem[id].lock);
++  r = kmem[id].freelist;
++  if(r)
++    kmem[id].freelist = r->next;
++  release(&kmem[id].lock);
++
++  // Refill locally in batches, rather than competing for a remote lock
++  // on every allocation. Never hold two allocator locks at once.
++  for(int i = 1; r == 0 && i < NCPU; i++){
+     int victim = (id + i) % NCPU;
+     acquire(&kmem[victim].lock);
+     r = kmem[victim].freelist;
+-    if(r)
+-      kmem[victim].freelist = r->next;
++    struct run *tail = r;
++    if(tail){
++      for(int n = 1; n < 64 && tail->next; n++)
++        tail = tail->next;
++      kmem[victim].freelist = tail->next;
++      tail->next = 0;
++    }
+     release(&kmem[victim].lock);
+-    if(r)
+-    {
+-      memset((char*)r, 5, PGSIZE); // fill with junk
+-      break;
++    if(r && r->next){
++      acquire(&kmem[id].lock);
++      tail->next = kmem[id].freelist;
++      kmem[id].freelist = r->next;
++      release(&kmem[id].lock);
+     }
+   }
+ 
++  if(r)
++    memset((char*)r, 5, PGSIZE);
+   pop_off();
+   return (void*)r;
+ }
+diff --git a/kernel/spinlock.c b/kernel/spinlock.c
+index f8ff721..f72f86d 100644
+--- a/kernel/spinlock.c
++++ b/kernel/spinlock.c
+@@ -79,6 +79,10 @@ acquire(struct spinlock *lk)
+ #else
+    ;
+ #endif
++    // Poll with loads while the owner is running instead of repeatedly
++    // issuing atomic swaps on the same cache line.
++    while(__atomic_load_n(&lk->locked, __ATOMIC_RELAXED) != 0)
++      ;
+   }
+ 
+   // Tell the C compiler and the processor to not move loads or stores
+@@ -121,61 +125,53 @@ release(struct spinlock *lk)
+ }
+ 
+ #ifdef LAB_LOCK
++// Publish writer intent before competing for ownership. All state operations
++// are sequentially consistent so a reader cannot miss a writer while that
++// writer also misses the reader's registration.
+ static void
+ read_acquire_inner(struct rwspinlock *rwlk)
+ {
+-  // Replace this with your implementation.
+-  while(1)
+-  {
+-    acquire(&rwlk->l);
+-    if(rwlk->writer == 0 && rwlk->waiting_writers == 0)
+-    {
+-      rwlk->readers++;
+-      release(&rwlk->l);
+-      break;
+-    }
+-    release(&rwlk->l);  
++  for(;;){
++    while(__atomic_load_n(&rwlk->waiting_writers, __ATOMIC_SEQ_CST) != 0 ||
++          __atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) != 0)
++      ;
++
++    __atomic_fetch_add(&rwlk->readers, 1, __ATOMIC_SEQ_CST);
++    // A writer may have arrived after the initial checks. Withdraw our
++    // registration in that case, so it can drain existing readers first.
++    if(__atomic_load_n(&rwlk->waiting_writers, __ATOMIC_SEQ_CST) == 0 &&
++       __atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) == 0)
++      return;
++    __atomic_fetch_sub(&rwlk->readers, 1, __ATOMIC_SEQ_CST);
+   }
+ }
+ 
+ static void
+ read_release_inner(struct rwspinlock *rwlk)
+ {
+-  // Replace this with your implementation.
+-  acquire(&rwlk->l);
+-  rwlk->readers--;
+-  release(&rwlk->l);
++  __atomic_fetch_sub(&rwlk->readers, 1, __ATOMIC_SEQ_CST);
+ }
+ 
+ static void
+ write_acquire_inner(struct rwspinlock *rwlk)
+ {
+-  // Replace this with your implementation.
+-  acquire(&rwlk->l);
+-  rwlk->waiting_writers++;
+-  release(&rwlk->l);
+-  
+-  while(1)
+-  {
+-    acquire(&rwlk->l);
+-    if(rwlk->readers == 0 && rwlk->writer == 0)
+-    {
+-      rwlk->waiting_writers--;
+-      rwlk->writer = 1;
+-      release(&rwlk->l);
++  __atomic_fetch_add(&rwlk->waiting_writers, 1, __ATOMIC_SEQ_CST);
++  for(;;){
++    int expected = 0;
++    if(__atomic_compare_exchange_n(&rwlk->writer, &expected, 1, 0,
++                                   __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+       break;
+-    }
+-    release(&rwlk->l);
+   }
++  // Owning the writer flag blocks new readers; existing readers may finish.
++  while(__atomic_load_n(&rwlk->readers, __ATOMIC_SEQ_CST) != 0)
++    ;
++  __atomic_fetch_sub(&rwlk->waiting_writers, 1, __ATOMIC_SEQ_CST);
+ }
+ 
+ static void
+ write_release_inner(struct rwspinlock *rwlk)
+ {
+-  // Replace this with your implementation.
+-  acquire(&rwlk->l);
+-  rwlk->writer = 0;
+-  release(&rwlk->l);
++  __atomic_store_n(&rwlk->writer, 0, __ATOMIC_SEQ_CST);
+ }
+ 
+ void
+@@ -209,8 +205,6 @@ write_release(struct rwspinlock *rwlk)
+ void
+ initrwlock(struct rwspinlock *rwlk)
+ {
+-  // Replace this with your implementation.
+-  initlock(&rwlk->l, "rwlk");
+   rwlk->readers = 0;
+   rwlk->writer = 0;
+   rwlk->waiting_writers = 0;
+@@ -287,6 +281,9 @@ sys_rwlktest()
+   }
+ 
+   if (id == 1) {
++    // Keep the held read locks until the writer has actually queued.
++    while (__atomic_load_n(&l.waiting_writers, __ATOMIC_SEQ_CST) == 0)
++      ;
+     delay();
+     for (int i = 0; i < 10; i++) {
+       read_release(&l);
+@@ -302,6 +299,11 @@ sys_rwlktest()
+   }
+ 
+   if (id == 2) {
++    // A fixed delay cannot guarantee that the writer was scheduled first.
++    // If it already finished, flag keeps this wait from missing that event.
++    while (__atomic_load_n(&l.waiting_writers, __ATOMIC_SEQ_CST) == 0 &&
++           __atomic_load_n(&flag, __ATOMIC_SEQ_CST) == 0)
++      ;
+     delay();
+     read_acquire(&l);
+     uint f = __atomic_load_n(&flag, __ATOMIC_RELAXED);
+@@ -390,7 +392,7 @@ sys_rwlktest()
+ 
+     static uint writer_count;
+     if (id == 3) {
+-      writer_count = 0;
++      __atomic_store_n(&writer_count, 0, __ATOMIC_SEQ_CST);
+       read_acquire(&l);
+       read_acquire(&l);
+     }
+@@ -399,15 +401,18 @@ sys_rwlktest()
+ 
+     if (id == 0 || id == 1) {
+       write_acquire(&l);
+-      writer_count++;
++      __atomic_fetch_add(&writer_count, 1, __ATOMIC_SEQ_CST);
+       delay();
+       write_release(&l);
+     }
+ 
+     if (id == 2) {
++      while (__atomic_load_n(&l.waiting_writers, __ATOMIC_SEQ_CST) != 2 &&
++             __atomic_load_n(&writer_count, __ATOMIC_SEQ_CST) == 0)
++        ;
+       delay();
+       read_acquire(&l);
+-      if (writer_count == 0) {
++      if (__atomic_load_n(&writer_count, __ATOMIC_SEQ_CST) == 0) {
+         printf("rwspinlock_test: reader sneaked ahead of both waiting writers\n");
+         r = -1;
+       }
+@@ -418,6 +423,9 @@ sys_rwlktest()
+     }
+ 
+     if (id == 3) {
++      // Both writers must queue before the held read locks are released.
++      while (__atomic_load_n(&l.waiting_writers, __ATOMIC_SEQ_CST) != 2)
++        ;
+       delay();
+       read_release(&l);
+       delay();
+@@ -429,7 +437,7 @@ sys_rwlktest()
+       // By this point, either one writer executed and CPU 2 is holding read lock,
+       // or both writers executed.  Should never sneak ahead of second writer.
+       read_acquire(&l);
+-      if (writer_count != 2) {
++      if (__atomic_load_n(&writer_count, __ATOMIC_SEQ_CST) != 2) {
+         printf("rwspinlock_test: reader sneaked ahead of second waiting writer\n");
+         r = -1;
+       }
+diff --git a/kernel/spinlock.h b/kernel/spinlock.h
+index 61da8bf..0083133 100644
+--- a/kernel/spinlock.h
++++ b/kernel/spinlock.h
+@@ -14,8 +14,7 @@ struct spinlock {
+ #ifdef LAB_LOCK
+ // Reader-writer lock.
+ struct rwspinlock {
+-  // Replace this with your implementation.
+-  struct spinlock l;
++  // Access these fields atomically after initialization.
+   int readers;
+   int writer;
+   int waiting_writers;

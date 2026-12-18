@@ -92,21 +92,36 @@ kalloc(void)
   int id = cpuid();
   struct run *r;
 
-  for(int i = 0; i < NCPU; ++i)
-  {
+  acquire(&kmem[id].lock);
+  r = kmem[id].freelist;
+  if(r)
+    kmem[id].freelist = r->next;
+  release(&kmem[id].lock);
+
+  // Refill locally in batches, rather than competing for a remote lock
+  // on every allocation. Never hold two allocator locks at once.
+  for(int i = 1; r == 0 && i < NCPU; i++){
     int victim = (id + i) % NCPU;
     acquire(&kmem[victim].lock);
     r = kmem[victim].freelist;
-    if(r)
-      kmem[victim].freelist = r->next;
+    struct run *tail = r;
+    if(tail){
+      for(int n = 1; n < 64 && tail->next; n++)
+        tail = tail->next;
+      kmem[victim].freelist = tail->next;
+      tail->next = 0;
+    }
     release(&kmem[victim].lock);
-    if(r)
-    {
-      memset((char*)r, 5, PGSIZE); // fill with junk
-      break;
+    if(r && r->next){
+      acquire(&kmem[id].lock);
+      tail->next = kmem[id].freelist;
+      kmem[id].freelist = r->next;
+      release(&kmem[id].lock);
     }
   }
 
+  if(r)
+    memset((char*)r, 5, PGSIZE);
   pop_off();
   return (void*)r;
 }
