@@ -1,0 +1,13 @@
+make: 'kernel/kernel' is up to date.
+== Test running rwlktest == rwspinlock_test: reader sneaked ahead of waiting writer
+rwlktest: 3/4 CPUs succeeded
+(4.9s) 
+== Test   rwlktest == 
+  rwlktest: FAIL 
+    ...
+         rwspinlock_test(1): 0
+         rwspinlock_test(3): 0
+         rwspinlock_test(2): -1
+         rwlktest: 3/4 CPUs succeeded
+         $ qemu-system-riscv64: terminating on signal 15 from pid 6663 (make)
+    MISSING '^rwlktest: 4/4 CPUs succeeded$'

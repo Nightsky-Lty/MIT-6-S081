@@ -1,0 +1,4 @@
+延时复测从同一 fs 提交导出两份副本，各自新建磁盘镜像，并行使用独立 QEMU 会话。每项仅将评分脚本副本的时限延长至 1200 秒，沿用原断言。
+bigfile 的独立复测耗时 366.07 秒，退出码 0。写入并读回 65,803 个块，控制台输出 bigfile done; ok。输出摘录见 fs-bigfile-fresh-output-excerpt.txt。
+usertests 的独立复测耗时 462.57 秒，退出码 0。完整回归通过，控制台输出 ALL TESTS PASSED。输出摘录见 fs-usertests-fresh-output-excerpt.txt。
+两次独立复测与原始全量评分分别记录。独立复测保留了评分行、退出码、计时和通过标志的摘录。

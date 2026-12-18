@@ -1,0 +1,59 @@
+*** Now run 'gdb' in another window.
+
+xv6 kernel is booting
+
+hart 2 starting
+hart 1 starting
+hart 3 starting
+init: starting sh
+$ kalloctest
+start test1
+test1 results:
+--- lock kmem stats
+lock: kmem: #test-and-set 0 #acquire() 9792
+lock: kmem: #test-and-set 0 #acquire() 134984
+lock: kmem: #test-and-set 0 #acquire() 122120
+lock: kmem: #test-and-set 1 #acquire() 133447
+lock: kmem: #test-and-set 0 #acquire() 3
+lock: kmem: #test-and-set 0 #acquire() 3
+lock: kmem: #test-and-set 0 #acquire() 3
+lock: kmem: #test-and-set 0 #acquire() 3
+--- top 5 contended locks:
+lock: proc: #test-and-set 4447 #acquire() 786795
+lock: proc: #test-and-set 4378 #acquire() 786797
+lock: proc: #test-and-set 520 #acquire() 386409
+lock: proc: #test-and-set 400 #acquire() 386671
+lock: proc: #test-and-set 347 #acquire() 386673
+tot= 1
+test1 OK
+start test2
+total free number of pages: 32463 (out of 32768)
+..........
+test2 OK
+start test3
+..........child done 10000
+
+test3 OK
+start test4
+............................child done 100000
+.child done 100000
+.child done 100000
+--- lock kmem stats
+lock: kmem: #test-and-set 29 #acquire() 321918
+lock: kmem: #test-and-set 58 #acquire() 742807
+lock: kmem: #test-and-set 46 #acquire() 743145
+lock: kmem: #test-and-set 28 #acquire() 883241
+lock: kmem: #test-and-set 0 #acquire() 2558
+lock: kmem: #test-and-set 0 #acquire() 2558
+lock: kmem: #test-and-set 0 #acquire() 2558
+lock: kmem: #test-and-set 0 #acquire() 2558
+--- top 5 contended locks:
+lock: proc: #test-and-set 72808 #acquire() 2250835
+lock: wait_lock: #test-and-set 9974 #acquire() 40020
+lock: proc: #test-and-set 8968 #acquire() 3054306
+lock: proc: #test-and-set 8527 #acquire() 2660969
+lock: proc: #test-and-set 8399 #acquire() 2325425
+tot= 161
+
+test4 OK
+$ qemu-system-riscv64: terminating on signal 15 from pid 6853 (make)

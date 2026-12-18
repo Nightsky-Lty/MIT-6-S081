@@ -1,0 +1,4 @@
+make: 'kernel/kernel' is up to date.
+== Test running rwlktest == (20.2s) 
+== Test   rwlktest == 
+  rwlktest: OK 

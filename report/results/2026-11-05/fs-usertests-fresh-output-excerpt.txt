@@ -1,0 +1,6 @@
+Captured grader result and xv6 console lines from the completed clean-image retest.
+
+== Test usertests (takes minutes) == usertests (takes minutes): OK (460.4s)
+
+test lazy_copy: OK
+ALL TESTS PASSED

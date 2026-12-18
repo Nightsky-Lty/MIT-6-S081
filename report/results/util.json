@@ -1,0 +1,1 @@
+{"sleep, no arguments": 5, "sleep, returns": 5, "sleep, makes syscall": 10, "sixfive_test": 10, "sixfive_readme": 10, "sixfive_all": 10, "memdump, examples": 10, "memdump, format ii, S, p": 10, "find, in current directory": 10, "find, in sub-directory": 10, "find, recursive": 10, "exec": 10, "exec, multiple args": 10, "exec, recursive find": 10, "time": 0}

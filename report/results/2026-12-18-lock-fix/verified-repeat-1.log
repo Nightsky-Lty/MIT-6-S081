@@ -1,0 +1,5 @@
+make: 'kernel/kernel' is up to date.
+== Test running rwlktest == rwlktest: 4/4 CPUs succeeded
+(5.4s) 
+== Test   rwlktest == 
+  rwlktest: OK 
