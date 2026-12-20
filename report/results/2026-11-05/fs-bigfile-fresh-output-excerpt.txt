@@ -1,7 +1,0 @@
-Captured grader result and xv6 console lines from the completed clean-image retest.
-
-== Test running bigfile (takes minutes) == running bigfile (takes minutes): OK (363.9s)
-
-wrote 65803 blocks
-reading bigfile
-bigfile done; ok
